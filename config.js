@@ -35,6 +35,7 @@ export const CONFIG = {
     "mario.rubio@pabloehijos.com": "MARIO RUBIO",
     "pablorubio@pabloehijos.com": "PABLO RUBIO",
     "pablorubio@amadomiguel.com": "PABLO RUBIO", // invitado externo
+    "silvia@pabloehijos.com": "SILVIA PINEDA",
   },
 
   // Vuestras propias razones sociales: la app las ignora al leer la factura
