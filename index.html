@@ -47,7 +47,8 @@
       <div id="datos" hidden>
         <div id="estado-ocr" class="estado"></div>
         <label>Razón social
-          <input id="razon" type="text" autocomplete="off" placeholder="Ej.: DISTRIBUCIONES GARCÍA S.L.">
+          <input id="razon" type="text" autocomplete="off" list="lista-proveedores" placeholder="Ej.: DISTRIBUCIONES GARCÍA S.L.">
+          <datalist id="lista-proveedores"></datalist>
         </label>
         <label>Fecha de la factura
           <input id="fecha" type="date">

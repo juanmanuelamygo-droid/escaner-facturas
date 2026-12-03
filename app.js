@@ -1,6 +1,7 @@
 import { CONFIG } from "./config.js";
 import { extraerFecha, extraerRazonSocial, nombreArchivo } from "./parse.js";
 import * as od from "./onedrive.js";
+import * as prov from "./proveedores.js";
 
 const $ = (id) => document.getElementById(id);
 const paginas = []; // { url (dataURL JPEG), ancho, alto }
@@ -57,14 +58,50 @@ async function arrancar() {
     btn.onclick = () => od.salir();
     $("usuario").append(btn);
     mostrarEscaner();
-    od.renovarSesion();
+    od.renovarSesion().then(actualizarProveedores);
   } catch (e) {
     mostrarResultado(false, "No se pudo iniciar sesión: " + e.message);
     $("pantalla-escaner").hidden = false;
   }
 }
 
+// ---------- Proveedores conocidos ----------
+let conocidos = prov.cargarConocidos().nombres;
+
+function pintarSugerencias() {
+  const dl = $("lista-proveedores");
+  dl.innerHTML = "";
+  for (const [nombre] of [...conocidos].sort((a, b) => b[1] - a[1]).slice(0, 1500)) {
+    const o = document.createElement("option");
+    o.value = nombre;
+    dl.append(o);
+  }
+}
+
+/** Relee los nombres de las facturas archivadas en OneDrive (como mucho una vez cada 3 días). */
+async function actualizarProveedores() {
+  const { fecha } = prov.cargarConocidos();
+  if (Date.now() - fecha < 3 * 864e5 && conocidos.size) return;
+  try {
+    const archivos = await od.nombresArchivados();
+    const nuevos = new Map();
+    for (const a of archivos) {
+      const p = prov.proveedorDeArchivo(a);
+      if (p) nuevos.set(p, (nuevos.get(p) || 0) + 1);
+    }
+    if (nuevos.size) {
+      prov.guardarConocidos(nuevos);
+      conocidos = nuevos;
+      pintarSugerencias();
+      console.info(`Proveedores conocidos: ${nuevos.size}`);
+    }
+  } catch (e) {
+    console.warn("No se pudo leer la lista de proveedores:", e);
+  }
+}
+
 function mostrarEscaner() {
+  pintarSugerencias();
   $("pantalla-escaner").hidden = false;
   pintarDelegaciones();
   actualizarNombre();
@@ -117,6 +154,39 @@ function pintarPaginas() {
 }
 
 // ---------- OCR ----------
+/** Prepara la foto para leerla mejor: escala de grises, contraste automático y tamaño adecuado. */
+async function imagenParaOcr(url) {
+  const img = new Image();
+  img.src = url;
+  await img.decode();
+  const k = Math.min(2.5, Math.max(1, 2200 / Math.max(img.width, img.height)));
+  const c = document.createElement("canvas");
+  c.width = Math.round(img.width * k);
+  c.height = Math.round(img.height * k);
+  const ctx = c.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0, c.width, c.height);
+  const datos = ctx.getImageData(0, 0, c.width, c.height);
+  const px = datos.data;
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < px.length; i += 4) {
+    const g = (px[i] * 299 + px[i + 1] * 587 + px[i + 2] * 114) / 1000;
+    px[i] = g;
+    hist[g | 0]++;
+  }
+  // estirar contraste ignorando el 1 % más oscuro y el 1 % más claro (papel amarillento, sombras)
+  const total = px.length / 4;
+  let acum = 0, bajo = 0, alto = 255;
+  for (let v = 0; v < 256; v++) { acum += hist[v]; if (acum > total * 0.01) { bajo = v; break; } }
+  acum = 0;
+  for (let v = 255; v >= 0; v--) { acum += hist[v]; if (acum > total * 0.01) { alto = v; break; } }
+  const rango = Math.max(1, alto - bajo);
+  for (let i = 0; i < px.length; i += 4) {
+    const g = Math.max(0, Math.min(255, ((px[i] - bajo) * 255) / rango));
+    px[i] = px[i + 1] = px[i + 2] = g;
+  }
+  ctx.putImageData(datos, 0, 0);
+  return c;
+}
 async function leerPrimeraPagina() {
   const primera = paginas[0]?.url;
   if (!primera || primera === ocrDePagina) return;
@@ -132,16 +202,19 @@ async function leerPrimeraPagina() {
       });
     }
     estado.textContent = "Leyendo la factura…";
-    const { data } = await worker.recognize(primera);
+    const { data } = await worker.recognize(await imagenParaOcr(primera));
     if (primera !== paginas[0]?.url) return; // cambió mientras leía
-    const razon = extraerRazonSocial(data.text, CONFIG.empresasPropias);
+    const conocido = prov.buscarProveedor(data.text, conocidos, CONFIG.empresasPropias);
+    const razon = conocido?.nombre || extraerRazonSocial(data.text, CONFIG.empresasPropias);
     const fecha = extraerFecha(data.text);
     if (razon && !$("razon").dataset.editado) $("razon").value = razon;
     if (fecha && !$("fecha").dataset.editado) $("fecha").value = fecha;
     const faltan = [!razon && "la razón social", !fecha && "la fecha"].filter(Boolean);
     estado.textContent = faltan.length
       ? `No he podido leer ${faltan.join(" ni ")}. Escríbelo a mano.`
-      : "Revisa que los datos son correctos antes de guardar.";
+      : conocido
+        ? "Proveedor reconocido. Revisa la fecha antes de guardar."
+        : "Revisa que los datos son correctos antes de guardar.";
     console.debug("Texto OCR:\n" + data.text);
   } catch (e) {
     estado.textContent = "No se pudo leer automáticamente. Escribe los datos a mano.";
@@ -180,6 +253,8 @@ async function guardar() {
   btn.textContent = "Guardando…";
   try {
     const base = nombreArchivo($("razon").value.trim(), $("fecha").value);
+    prov.añadirConocido($("razon").value.trim());
+    conocidos = prov.cargarConocidos().nombres;
     const pdf = crearPdf();
     if (od.modoPrueba) {
       const a = document.createElement("a");

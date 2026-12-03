@@ -137,3 +137,34 @@ export async function subirPdf(blob, nombreBase, año, delegacion) {
   }
   throw new Error("Demasiados archivos con el mismo nombre");
 }
+
+/**
+ * Recorre las carpetas de las delegaciones (hasta 3 niveles, sin entrar en ALBARANES)
+ * y devuelve los nombres de archivo de las facturas ya guardadas.
+ */
+export async function nombresArchivados() {
+  const nombres = [];
+  for (const d of Object.keys(CONFIG.delegaciones || {})) {
+    let raiz;
+    try { raiz = await carpetaDelegacion(d); } catch { continue; }
+    const cola = [{ id: raiz.id, nivel: 0 }];
+    let visitadas = 0;
+    while (cola.length && visitadas < 60) {
+      const { id, nivel } = cola.shift();
+      visitadas++;
+      let url = `/drives/${raiz.driveId}/items/${id}/children?$select=name,folder,file&$top=999`;
+      while (url) {
+        const r = await graph(url.replace(GRAPH, ""));
+        if (!r.ok) break;
+        const j = await r.json();
+        for (const it of j.value) {
+          if (it.file) nombres.push(it.name);
+          else if (it.folder && nivel < 3 && !/ALBAR|N[OÓ]MINA|SALARIO|PERSONAL|DOCUMENTACI/i.test(it.name))
+            cola.push({ id: it.id, nivel: nivel + 1 });
+        }
+        url = j["@odata.nextLink"] || "";
+      }
+    }
+  }
+  return nombres;
+}
