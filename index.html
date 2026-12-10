@@ -46,6 +46,12 @@
 
       <div id="datos" hidden>
         <div id="estado-ocr" class="estado"></div>
+        <details id="detalle-ocr" class="detalle-ocr" hidden>
+          <summary>Ver texto leído</summary>
+          <p id="info-ocr"></p>
+          <pre id="texto-ocr"></pre>
+          <button id="btn-copiar-ocr" type="button" class="secundario-azul">Copiar texto</button>
+        </details>
         <label>Razón social
           <input id="razon" type="text" autocomplete="off" list="lista-proveedores" placeholder="Ej.: DISTRIBUCIONES GARCÍA S.L.">
           <datalist id="lista-proveedores"></datalist>

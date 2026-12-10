@@ -215,7 +215,10 @@ async function leerPrimeraPagina() {
       : conocido
         ? "Proveedor reconocido. Revisa la fecha antes de guardar."
         : "Revisa que los datos son correctos antes de guardar.";
-    console.debug("Texto OCR:\n" + data.text);
+    $("texto-ocr").textContent = data.text;
+    $("info-ocr").textContent = (conocido ? "Proveedor reconocido de la lista de facturas archivadas. " : "Proveedor sacado del texto (no está en la lista de archivadas). ")
+      + `Proveedores conocidos en este dispositivo: ${conocidos.size}.`;
+    $("detalle-ocr").hidden = false;
   } catch (e) {
     estado.textContent = "No se pudo leer automáticamente. Escribe los datos a mano.";
     console.error(e);
@@ -276,7 +279,16 @@ async function guardar() {
   }
 }
 
+$("btn-copiar-ocr").onclick = async () => {
+  const txt = `${$("info-ocr").textContent}\nLeído: ${$("razon").value} | ${$("fecha").value}\n---\n${$("texto-ocr").textContent}`;
+  try { await navigator.clipboard.writeText(txt); $("btn-copiar-ocr").textContent = "Copiado ✓"; }
+  catch { $("btn-copiar-ocr").textContent = "No se pudo copiar"; }
+  setTimeout(() => ($("btn-copiar-ocr").textContent = "Copiar texto"), 2000);
+};
+
 function limpiar() {
+  $("detalle-ocr").hidden = true;
+  $("detalle-ocr").open = false;
   paginas.length = 0;
   ocrDePagina = null;
   for (const id of ["razon", "fecha"]) { $(id).value = ""; delete $(id).dataset.editado; }

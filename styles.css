@@ -49,3 +49,8 @@ input[type=text], input[type=date] {
 .delegaciones button small { display: block; font-weight: 400; font-size: 12px; }
 .destino { margin-top: 14px; font-size: 14px; }
 .destino strong { font-size: 16px; }
+
+.detalle-ocr { margin-top: 8px; font-size: 13px; }
+.detalle-ocr summary { color: var(--azul); cursor: pointer; padding: 4px 0; }
+.detalle-ocr pre { white-space: pre-wrap; background: var(--gris); border-radius: 8px; padding: 8px; max-height: 220px; overflow: auto; font-size: 12px; }
+.secundario-azul { background: none; border: 1px solid var(--azul); color: var(--azul); padding: 8px; font-weight: 500; }

@@ -81,39 +81,92 @@ function limpiarNombre(s) {
     .toUpperCase();
 }
 
+// Palabras que pueden formar parte de un nombre de empresa
+const PALABRA_NOMBRE = /^[A-ZÁÉÍÓÚÑÜÇ0-9&][A-Za-zÁÉÍÓÚÑÜÇáéíóúñüç0-9&'’.\-]*,?$/;
+const CONECTORES = /^(de|del|la|las|el|los|y|e|i|en|et|van|der|den)$/i;
+const NO_NOMBRE = /^(FACTURA|FACTURADO|EMITIDA|EMITIDO|POR|CLIENTE|PROVEEDOR|EMISOR|RAZ[OÓ]N|SOCIAL|NIF|CIF|N\.?I\.?F\.?|C\.?I\.?F\.?|DATOS|FECHA|TEL[ÉE]?F?\.?|TLF|DOMICILIO|DIRECCI[OÓ]N|PARA|TICKET|NUM\.?|N[ºO°]|SR\.?|SRA\.?|FACTURE|FACTUUR|CLIENT|KLANT|TVA|BTW|VAT)[:.]?$/i;
+const ETIQUETA_CLIENTE = /cliente|destinatario|facturar\s+a|datos\s+(del\s+)?cliente|bill\s+to|\bclient\b|klant|adresse\s+de\s+facturation|factuuradres|enviar\s+a|direcci[oó]n\s+de\s+env[ií]o/i;
+const ETIQUETA_EMISOR = /raz[oó]n\s+social|\bemisor|proveedor|vendedor|datos\s+(del\s+)?emisor|fournisseur|leverancier|expedidor/i;
+const REGISTRO = /registro\s+mercantil|reg\.?\s*merc|\bR\.\s?M\.|inscrit[ao]|tomo\s*\d|folio\s*\d|hoja\s*[A-Z]{1,2}-?\s?\d|\bRPM\b|\bRPR\b|\bKBO\b|\bBCE\b/i;
+const CIF = /nif|cif|n\.i\.f|c\.i\.f|tva|btw|vat|\b[A-HJ-NP-SUVW]-?\d{7}[0-9A-J]\b|\bBE\s?0?\d{3}/i;
+const reFormaG = new RegExp(String.raw`(^|[\s,])(${FORMA})(?=$|[\s,;:\-\)])`, "gi");
+
+/** De lo que hay antes de la forma jurídica, se queda con las palabras que forman el nombre. */
+function nombreAntesDeForma(antes) {
+  const ws = antes.replace(PREFIJOS, "").trim().split(/\s+/).filter(Boolean);
+  const nombre = [];
+  for (let k = ws.length - 1; k >= 0 && nombre.length < 8; k--) {
+    const w = ws[k];
+    if (NO_NOMBRE.test(w)) break;
+    if (PALABRA_NOMBRE.test(w) || (CONECTORES.test(w) && nombre.length)) nombre.unshift(w);
+    else break;
+  }
+  // un conector en minúscula al principio sobra ("de"), pero "VAN DAMME" o "DE LA ROSA" son parte del nombre
+  while (nombre.length && CONECTORES.test(nombre[0]) && nombre[0] === nombre[0].toLowerCase()) nombre.shift();
+  return nombre.join(" ");
+}
+
+/** Líneas del bloque de datos del cliente (vosotros), para no confundirlas con el proveedor. */
+function zonaCliente(lineas) {
+  const zona = new Set();
+  lineas.forEach((l, i) => {
+    if (!ETIQUETA_CLIENTE.test(l)) return;
+    for (let k = i; k < Math.min(lineas.length, i + 5); k++) {
+      if (k > i && ETIQUETA_EMISOR.test(lineas[k])) break;
+      zona.add(k);
+    }
+  });
+  return zona;
+}
+
 /** Devuelve la razón social más probable del emisor o "". */
 export function extraerRazonSocial(texto, empresasPropias = []) {
   const propias = empresasPropias.map((e) => e.trim().toUpperCase()).filter(Boolean);
   const esPropia = (s) => propias.some((p) => s.toUpperCase().includes(p));
   const lineas = texto.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const n = lineas.length;
+  const cliente = zonaCliente(lineas);
 
-  // 1) Líneas con forma jurídica (S.L., S.A., ...)
-  const candidatas = [];
+  // 1) Nombres con forma jurídica (S.L., S.A., SRL, BV...), estén donde estén en la línea
+  const candidatas = new Map(); // nombre -> puntos
   lineas.forEach((linea, i) => {
-    const sinPrefijo = linea.replace(PREFIJOS, "");
-    if (!reForma.test(sinPrefijo) || esPropia(sinPrefijo)) return;
-    const m = sinPrefijo.match(reHastaForma);
-    const nombre = limpiarNombre(m ? m[1] : sinPrefijo);
-    const letras = (nombre.match(/[A-ZÁÉÍÓÚÑÜ]/g) || []).length;
-    if (letras < 3) return;
-    let puntos = 20 - i; // los datos del emisor suelen ir arriba
-    const cerca = lineas.slice(Math.max(0, i - 1), i + 3).join(" ");
-    if (/nif|cif|n\.i\.f|c\.i\.f|tva|btw|vat|\b[A-HJ-NP-SUVW]-?\d{7}[0-9A-J]\b|\bBE\s?0?\d{3}/i.test(cerca)) puntos += 5;
-    if (/cliente|destinatario|facturar\s+a/i.test(lineas.slice(Math.max(0, i - 2), i + 1).join(" "))) puntos -= 15;
-    candidatas.push({ nombre, puntos });
+    for (const m of linea.matchAll(reFormaG)) {
+      const antes = linea.slice(0, m.index + m[1].length);
+      const base = nombreAntesDeForma(antes);
+      if ((base.match(/[A-Za-zÁÉÍÓÚÑÜáéíóúñü]/g) || []).length < 3) continue;
+      const nombre = limpiarNombre(`${base} ${m[2]}`);
+      if (esPropia(nombre)) continue;
+
+      let puntos = 0;
+      if (i < 6) puntos += 8 - i;            // cabecera
+      else if (i >= n - 6) puntos += 4;      // pie (registro mercantil, datos legales)
+      const alrededor = lineas.slice(Math.max(0, i - 1), i + 3).join(" ");
+      if (CIF.test(alrededor)) puntos += 5;
+      if (REGISTRO.test(lineas.slice(i, i + 2).join(" "))) puntos += 10;
+      if (ETIQUETA_EMISOR.test(lineas.slice(Math.max(0, i - 2), i + 1).join(" "))) puntos += 12;
+      if (cliente.has(i)) puntos -= 30;
+      if (/\d+[.,]\d{2}\b/.test(linea) && !CIF.test(linea)) puntos -= 6; // fila de conceptos/importes
+
+      const previo = candidatas.get(nombre);
+      candidatas.set(nombre, previo === undefined ? puntos : Math.max(previo, puntos) + 4); // repetido = más fiable
+    }
   });
-  if (candidatas.length) {
-    candidatas.sort((a, b) => b.puntos - a.puntos);
-    return candidatas[0].nombre;
+  if (candidatas.size) {
+    const [nombre, puntos] = [...candidatas].sort((a, b) => b[1] - a[1])[0];
+    if (puntos > -20) return nombre;
   }
 
-  // 2) Sin forma jurídica (típico en tickets): primera línea "con pinta de nombre"
-  for (const linea of lineas.slice(0, 8)) {
-    const letras = (linea.match(/[A-Za-zÁÉÍÓÚÑÜáéíóúñü]/g) || []).length;
-    const digitos = (linea.match(/\d/g) || []).length;
-    if (letras < 4 || digitos > letras / 2 || RUIDO.test(linea) || esPropia(linea)) continue;
-    return limpiarNombre(linea);
-  }
+  // 2) Sin forma jurídica (típico en tickets)
+  const pareceNombre = (l, i) => {
+    const letras = (l.match(/[A-Za-zÁÉÍÓÚÑÜáéíóúñü]/g) || []).length;
+    const digitos = (l.match(/\d/g) || []).length;
+    return letras >= 4 && digitos <= letras / 2 && !RUIDO.test(l) && !esPropia(l) && !cliente.has(i);
+  };
+  // 2a) la línea justo encima del CIF del emisor
+  const iCif = lineas.findIndex((l, i) => i < 12 && !cliente.has(i) && /\b[A-HJ-NP-SUVW]-?\d{7}[0-9A-J]\b|\b\d{8}-?[A-Z]\b|\bBE\s?0?\d{3}/i.test(l));
+  for (let k = iCif - 1; k >= Math.max(0, iCif - 3); k--) if (pareceNombre(lineas[k], k)) return limpiarNombre(lineas[k]);
+  // 2b) la primera línea con pinta de nombre
+  for (let i = 0; i < Math.min(8, n); i++) if (pareceNombre(lineas[i], i)) return limpiarNombre(lineas[i]);
   return "";
 }
 
