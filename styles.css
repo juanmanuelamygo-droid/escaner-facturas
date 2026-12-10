@@ -54,3 +54,5 @@ input[type=text], input[type=date] {
 .detalle-ocr summary { color: var(--azul); cursor: pointer; padding: 4px 0; }
 .detalle-ocr pre { white-space: pre-wrap; background: var(--gris); border-radius: 8px; padding: 8px; max-height: 220px; overflow: auto; font-size: 12px; }
 .secundario-azul { background: none; border: 1px solid var(--azul); color: var(--azul); padding: 8px; font-weight: 500; }
+
+.version { text-align: center; color: #98a2b3; font-size: 12px; padding: 8px 0 20px; }

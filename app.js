@@ -37,7 +37,19 @@ function pintarDelegaciones() {
 
 // ---------- Inicio ----------
 async function arrancar() {
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  if ("serviceWorker" in navigator) {
+    // updateViaCache "none": el navegador comprueba siempre si hay un sw.js nuevo
+    navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});
+    // cuando se activa una versión nueva, recargar una vez para usarla
+    let recargado = false;
+    const habiaVersion = !!navigator.serviceWorker.controller; // en la primera visita no hace falta recargar
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      // no recargar si hay fotos a medias ni mientras vuelve del inicio de sesión de Microsoft
+      if (recargado || !habiaVersion || paginas.length || /code=|error=/.test(location.hash)) return;
+      recargado = true;
+      location.reload();
+    });
+  }
 
   if (od.modoPrueba) {
     $("aviso-prueba").hidden = false;
