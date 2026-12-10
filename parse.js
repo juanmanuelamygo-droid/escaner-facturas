@@ -78,7 +78,9 @@ function limpiarNombre(s) {
     .replace(/\s+/g, " ")
     .replace(/^[\s\-.,:;]+|[\s\-,:;]+$/g, "")
     .trim()
-    .toUpperCase();
+    .toUpperCase()
+    // en palabras de letras, un 0 es una O mal leída ("PABL0" -> "PABLO"); "2026" o "B41..." no se tocan
+    .replace(/[A-ZÁÉÍÓÚÑÜ0]*[A-ZÁÉÍÓÚÑÜ][A-ZÁÉÍÓÚÑÜ0]*/g, (w) => w.replace(/0/g, "O"));
 }
 
 // Palabras que pueden formar parte de un nombre de empresa
