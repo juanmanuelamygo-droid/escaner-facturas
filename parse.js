@@ -55,6 +55,14 @@ export function extraerFecha(texto) {
     for (const m of linea.matchAll(reNum)) añadir(fechaValida(+m[1], +m[2], +m[3]));
     for (const m of linea.matchAll(reIso)) añadir(fechaValida(+m[3], +m[2], +m[1]));
     for (const m of linea.matchAll(reTxt)) añadir(fechaValida(+m[1], MESES[m[2].toLowerCase()], +m[3]));
+    // Más permisivo (tickets): fecha pegada a otros números ("4899310/12/2026"), barras leídas como "|"
+    // o "," y sin separador entre día y mes ("1012/2026"). Solo con año completo 20xx.
+    const suelta = linea.replace(/[Oo](?=\d)|(?<=\d)[Oo]/g, "0");
+    const reSuelta = /(\d{2})\s?[\/\-\.|,]?\s?(\d{2})\s?[\/\-\.|,]\s?(20\d{2})(?!\d)/g;
+    for (const m of suelta.matchAll(reSuelta)) {
+      const f = fechaValida(+m[1], +m[2], +m[3]);
+      if (f) candidatas.push({ ...f, puntos: puntos - 2 - (f.antigua ? 4 : 0) });
+    }
   });
 
   if (!candidatas.length) return "";
